@@ -635,10 +635,13 @@ class SubprocessClaudeBackend:
             args += ["--model", model]
         err_path = os.path.join(session.dir, "claude-stderr.log")
         err_log = open(err_path, "a", encoding="utf-8")
-        proc = subprocess.Popen(
-            args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=err_log, cwd=session.repo, text=True, bufsize=1,
-            encoding="utf-8", errors="replace")
+        try:
+            proc = subprocess.Popen(
+                args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=err_log, cwd=session.repo, text=True, bufsize=1,
+                encoding="utf-8", errors="replace")
+        finally:
+            err_log.close()  # o filho herdou o handle; o pai nao precisa dele
         return proc
 
     def write(self, proc, obj):

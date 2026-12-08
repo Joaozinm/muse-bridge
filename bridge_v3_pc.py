@@ -195,13 +195,32 @@ def default_runner(argv, timeout):
         return r
 
 
+_PS_BARE_ARG = re.compile(r"^[A-Za-z0-9_:\\./][A-Za-z0-9_:\\./-]*$")
+
+
+def ps_arg(value):
+    """Um argumento como token literal do PowerShell: sem aspas quando e um
+    token seguro (caminho sem espaco, inteiro, palavra), senao entre aspas
+    simples ('' escapa a aspa). Nada aqui e interpretado como codigo."""
+    s = str(value)
+    if _PS_BARE_ARG.match(s):
+        return s
+    return "'" + s.replace("'", "''") + "'"
+
+
 def powershell_argv(script, extra_args=None):
-    """powershell com -NoProfile, sem "Stop" (gotcha do Windows)."""
-    argv = ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-            "$ErrorActionPreference = \"Continue\"; " + script]
-    if extra_args:
-        argv += [str(a) for a in extra_args]
-    return argv
+    """powershell com -NoProfile, sem "Stop" (gotcha do Windows).
+
+    Com -Command, os argumentos que vem depois do script NAO chegam em $args:
+    o PowerShell junta tudo num texto so e executa. Por isso, com argumentos,
+    o script vira um scriptblock invocado com eles (`& { script } a1 a2`),
+    cada um como token literal (ps_arg)."""
+    if not extra_args:
+        return ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                "$ErrorActionPreference = \"Continue\"; " + script]
+    return (["powershell", "-NoProfile", "-NonInteractive", "-Command",
+             "$ErrorActionPreference = \"Continue\"; & {" + script + "}"]
+            + [ps_arg(a) for a in extra_args])
 
 
 # ---------------- trechos PowerShell (autorais, ASCII puro) ----------------

@@ -148,6 +148,14 @@ def http(port, path, body=None):
         return e.code, json.loads(e.read())
 
 
+def default_dir(tmp):
+    """v3: os arquivos vivos da sessao default ficam em sessions/default/ (a raiz
+    da v2 so e lida, na migracao)."""
+    d = os.path.join(tmp, "sessions", "default")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
 def make_tmp():
     tmp = tempfile.mkdtemp(prefix="ponte-verify-")
     stub_py = os.path.join(tmp, "stub.py")
@@ -571,7 +579,7 @@ def case_c7_reinicio_ocioso():
         assert st["repo"] == other and st["model"] == "claude-fable-5-2", st
     finally:
         stop_server(srv)
-    with open(os.path.join(tmp, "state.json")) as f:
+    with open(os.path.join(default_dir(tmp), "state.json")) as f:
         state = json.load(f)
     assert state["repo"] == other and state["model"] == "claude-fable-5-2", state
     assert state["session_id"] == "stub", state
@@ -671,7 +679,7 @@ def time_to_status(srv, port, limit=30):
 def case_c14_rotacao():
     port = 8734
     tmp = make_tmp()
-    main = os.path.join(tmp, "events.jsonl")
+    main = os.path.join(default_dir(tmp), "events.jsonl")
     synth_log(main, 20000, pad=100)  # ~3 MB, acima do limite de 1 MB
     size0 = os.path.getsize(main)
     with open(main, "rb") as f:
@@ -683,9 +691,9 @@ def case_c14_rotacao():
         st = http(port, "/status")[1]
         assert st["last_seq"] >= 20000, st["last_seq"]
         send_turn(port, {"text": "depois da rotacao"})
-        rot = [f for f in os.listdir(tmp) if f.startswith("events-2")]
-        assert len(rot) == 1, os.listdir(tmp)
-        rpath = os.path.join(tmp, rot[0])
+        rot = [f for f in os.listdir(default_dir(tmp)) if f.startswith("events-2")]
+        assert len(rot) == 1, os.listdir(default_dir(tmp))
+        rpath = os.path.join(default_dir(tmp), rot[0])
         assert os.path.getsize(rpath) >= size0, "arquivo rotacionado encolheu"
         with open(rpath, "rb") as f:
             assert f.read(4096) == head0, "inicio do arquivo antigo mudou"
@@ -702,14 +710,14 @@ def case_c14_rotacao():
 def case_trava_rotacao():
     port = 8735
     tmp = make_tmp()
-    main = os.path.join(tmp, "events.jsonl")
+    main = os.path.join(default_dir(tmp), "events.jsonl")
     synth_log(main, 20000, pad=100)
     with open(os.path.join(tmp, "rotation-hold.json"), "w") as f:
         f.write('{"reason": "D5"}')
     srv = start_server(tmp, port, {"STUB_EXP": iso(30), "BRIDGE_ROTATE_MB": "1"})
     try:
         send_turn(port, {"text": "nao rotaciona"})
-        assert not [f for f in os.listdir(tmp) if f.startswith("events-2")], os.listdir(tmp)
+        assert not [f for f in os.listdir(default_dir(tmp)) if f.startswith("events-2")],             os.listdir(default_dir(tmp))
         st = http(port, "/status")[1]
         assert st["log_files"]["rotation_hold"] is True, st["log_files"]
     finally:

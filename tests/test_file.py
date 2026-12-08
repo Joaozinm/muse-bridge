@@ -19,6 +19,8 @@ os.environ["BRIDGE_DIR"] = tempfile.mkdtemp(prefix="ponte-unit-")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import server  # noqa: E402
 
+S = server.default_session()  # v3: o estado da v2 vive na sessao default
+
 PNG = b"\x89PNG\r\n\x1a\n" + b"x" * 100
 
 
@@ -97,8 +99,8 @@ class HandlerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.base, cls.repo = make_repo()
-        cls._old = server.REPO_DIR
-        server.REPO_DIR = cls.repo
+        cls._old = S.repo
+        S.repo = cls.repo
         cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         cls.url = "http://127.0.0.1:%d" % cls.srv.server_address[1]
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
@@ -107,7 +109,7 @@ class HandlerTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.srv.shutdown()
         cls.srv.server_close()
-        server.REPO_DIR = cls._old
+        S.repo = cls._old
 
     def get(self, rel):
         try:
@@ -134,12 +136,12 @@ class HandlerTest(unittest.TestCase):
         outro = tempfile.mkdtemp(prefix="ponte-outro-")
         with open(os.path.join(outro, "so-aqui.txt"), "w") as f:
             f.write("oi")
-        server.REPO_DIR = outro
+        S.repo = outro
         try:
             self.assertEqual(self.get("so-aqui.txt")[0], 200)
             self.assertEqual(self.get("gallery/render.png")[0], 404)
         finally:
-            server.REPO_DIR = self.repo
+            S.repo = self.repo
 
     def test_rotas_antigas_intactas(self):
         with urllib.request.urlopen(self.url + "/transcript", timeout=5) as r:

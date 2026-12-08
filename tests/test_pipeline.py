@@ -27,6 +27,8 @@ os.environ["BRIDGE_DIR"] = tempfile.mkdtemp(prefix="ponte-pipeline-")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import server  # noqa: E402
 
+S = server.default_session()  # v3: o estado da v2 vive na sessao default
+
 ESTEIRA = os.environ.get("ESTEIRA_DIR", r"C:\projects\esteira-jogos-fase0")
 
 STUB = r'''
@@ -43,15 +45,15 @@ if sys.argv[1] == "pipeline":
 
 
 def reset_turn_state():
-    server.cur_turn = None
-    server.last_brief = None
-    server.turn_in_flight = False
-    server.cost_base["last_total"] = None
-    server.bg_tasks.clear()
-    server.tools_in_flight.clear()
-    server.verify_state.update(last=None, running=0)
-    with server.turns_lock:
-        del server.turns[:]
+    S.cur_turn = None
+    S.last_brief = None
+    S.turn_in_flight = False
+    S.cost_base["last_total"] = None
+    S.bg_tasks.clear()
+    S.tools_in_flight.clear()
+    S.verify_state.update(last=None, running=0)
+    with S.turns_lock:
+        del S.turns[:]
 
 
 class Base(unittest.TestCase):
@@ -59,12 +61,12 @@ class Base(unittest.TestCase):
         reset_turn_state()
         self.repo = tempfile.mkdtemp(prefix="repo-mentira-")
         os.makedirs(os.path.join(self.repo, "driver"))
-        self.p = [mock.patch.object(server, "REPO_DIR", self.repo),
-                  mock.patch.object(server, "claude_alive", lambda: True),
-                  mock.patch.object(server, "send_to_claude", lambda text: True),
-                  mock.patch.object(server, "check_login", lambda *a, **k: {"status": "ok"}),
+        self.p = [mock.patch.object(S, "repo", self.repo),
+                  mock.patch.object(S, "claude_alive", lambda: True),
+                  mock.patch.object(S, "send_to_claude", lambda text: True),
+                  mock.patch.object(S, "check_login", lambda *a, **k: {"status": "ok"}),
                   mock.patch.object(server, "needs_model_restart", lambda *a: False),
-                  mock.patch.object(server, "bridge_alert", lambda *a, **k: None)]
+                  mock.patch.object(S, "bridge_alert", lambda *a, **k: None)]
         for x in self.p:
             x.start()
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
@@ -92,11 +94,11 @@ class Base(unittest.TestCase):
     def fake_turn(self, cost=0.42, long_call=False):
         """Eventos de um turno pelo caminho real da ponte (push_event + on_stream_event + on_result)."""
         def feed(ev):
-            seq = server.push_event(ev)
+            seq = S.push_event(ev)
             if ev["type"] == "result":
-                server.on_result(ev, seq)
+                S.on_result(ev, seq)
             else:
-                server.on_stream_event(ev, seq)
+                S.on_stream_event(ev, seq)
         feed({"type": "system", "subtype": "init", "session_id": "s1", "model": "claude-opus-5-5"})
         feed({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1",
               "name": "mcp__blender-community__execute_blender_code", "input": {"code": "print(1)"}}]}})
@@ -114,14 +116,14 @@ class SendBudget(Base):
                     {"projeto": "../x"}, {"artefatos": "a.png"}):
             code, out = self.http("POST", "/send", {"text": "oi", **bad})
             self.assertEqual(code, 400, bad)
-        self.assertFalse(server.turn_in_flight)
+        self.assertFalse(S.turn_in_flight)
 
     def test_budget_aceito_e_guardado(self):
         code, out = self.http("POST", "/send", {"text": "BRIEF x", "budget_min": 10, "budget_usd": 2.5,
                                                  "projeto": "canario", "fase": "l1"})
         self.assertEqual(code, 200, out)
         self.assertEqual(out["budget"], {"budget_min": 10.0, "budget_usd": 2.5})
-        b = server.cur_turn
+        b = S.cur_turn
         self.assertEqual((b["projeto"], b["fase"], b["repo"]), ("canario", "l1", self.repo))
         with open(b["brief_path"], encoding="utf-8") as f:
             self.assertEqual(f.read(), "BRIEF x")
@@ -129,11 +131,11 @@ class SendBudget(Base):
     def test_teto_do_brief_interrompe(self):
         self.http("POST", "/send", {"text": "x", "budget_min": 1, "budget_usd": 1})
         called = []
-        with mock.patch.object(server, "interrupt_turn", lambda reason: called.append(reason)):
-            server.watch_turn(now=server.cur_turn["started_ts"] + 61)
+        with mock.patch.object(S, "interrupt_turn", lambda reason: called.append(reason)):
+            S.watch_turn(now=S.cur_turn["started_ts"] + 61)
         self.assertEqual(len(called), 1)
         self.assertIn("budget_min", called[0])
-        self.assertEqual(server.cur_turn["interrupt_outcome"], "orcamento")
+        self.assertEqual(S.cur_turn["interrupt_outcome"], "orcamento")
 
 
 class StubRepo(Base):
@@ -148,13 +150,13 @@ class StubRepo(Base):
             "text": "BRIEF", "budget_min": 10, "budget_usd": 2, "projeto": "p", "fase": "f",
             "checkpoint": "projects/p/checkpoints/f.md", "artefatos": ["projects/p/a.png", "../fora.png"]})
         self.assertEqual(code, 200)
-        snap_path = server.cur_turn["stream_path"]
+        snap_path = S.cur_turn["stream_path"]
         self.fake_turn()
         for _ in range(100):
-            if server.verify_state["last"]:
+            if S.verify_state["last"]:
                 break
             time.sleep(0.1)
-        v = server.verify_state["last"]
+        v = S.verify_state["last"]
         self.assertEqual(v["overall"], "fail")
         self.assertEqual(v["gates"][0]["id"], "B3")
         with open(os.path.join(self.repo, "driver", "verify_args.json"), encoding="utf-8") as f:
@@ -172,7 +174,7 @@ class StubRepo(Base):
             types = [json.loads(x)["type"] for x in f]
         self.assertEqual(types, ["system", "assistant", "user", "result"])
         # /turns e /pipeline mostram o resultado
-        last = server.turns_snapshot()[-1]
+        last = S.turns_snapshot()[-1]
         self.assertEqual(last["verify"]["overall"], "fail")
         code, pipe = self.http("GET", "/pipeline")
         self.assertEqual(code, 200)
@@ -186,8 +188,8 @@ class StubRepo(Base):
         self.assertFalse(pipe["available"])
         self.assertIn("gates.py", pipe["motivo"])
         self.http("POST", "/send", {"text": "x"})
-        snap = server.turn_public(server.cur_turn)
-        self.assertFalse(server.run_verify(snap)["available"])
+        snap = server.turn_public(S.cur_turn)
+        self.assertFalse(S.run_verify(snap)["available"])
 
 
 @unittest.skipUnless(os.path.isfile(os.path.join(ESTEIRA, "driver", "gates.py")), "esteira ausente")
@@ -201,8 +203,8 @@ class RealGates(Base):
 
     def wait_verify(self):
         for _ in range(200):
-            if server.verify_state["last"]:
-                return server.verify_state["last"]
+            if S.verify_state["last"]:
+                return S.verify_state["last"]
             time.sleep(0.1)
         self.fail("verify nao terminou")
 
@@ -244,10 +246,10 @@ class RealGates(Base):
 
     def test_pendencia_respondida_pela_ponte_nao_conta(self):
         self.http("POST", "/send", {"text": "x", "budget_min": 10, "budget_usd": 2})
-        server.push_event({"type": "control_request", "request_id": "r1",
+        S.push_event({"type": "control_request", "request_id": "r1",
                            "request": {"subtype": "elicitation", "mcp_server_name": "blender-community"}})
-        with mock.patch.object(server, "write_to_claude", lambda obj: True):
-            server.respond_to_control("r1", {"action": "decline"})
+        with mock.patch.object(S, "write_to_claude", lambda obj: True):
+            S.respond_to_control("r1", {"action": "decline"})
         self.fake_turn()
         v = self.wait_verify()
         ids = {g["id"]: g["status"] for g in v["gates"]}

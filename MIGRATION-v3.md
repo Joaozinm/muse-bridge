@@ -7,10 +7,8 @@
 
 - [ ] Go-ahead do João para o transplante (ver README-v3.md).
       **Dado em 2026-12-08 01:52 EST, com as 9 decisões (DECISIONS.md).**
-      O transplante em si ficou BLOQUEADO neste turno por uma checagem
-      de risco de execução sobre o conteúdo do repo — ver README-v3.md,
-      "O que falta". Não pular este item: sem o `server.py` integrado,
-      não há o que deployar.
+      Transplante feito e testado no PC em 2026-12-08 (README-v3.md,
+      "Integração feita"); o deploy espera a revisão da Muse.
 - [ ] Branch `muse/ponte-v3` com os 3 módulos + `server.py` integrado
       + testes da v2 e da v3 verdes.
 - [ ] Nenhum turno em voo na ponte viva (conferir `/status`:

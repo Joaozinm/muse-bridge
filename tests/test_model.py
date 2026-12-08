@@ -12,6 +12,8 @@ os.environ["BRIDGE_DIR"] = tempfile.mkdtemp(prefix="ponte-unit-")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import server  # noqa: E402
 
+S = server.default_session()  # v3: o estado da v2 vive na sessao default
+
 
 class AllowlistTest(unittest.TestCase):
     def test_aceita_ids_e_apelidos(self):
@@ -61,15 +63,15 @@ class ModelErrorTest(unittest.TestCase):
 
 class StatusTest(unittest.TestCase):
     def tearDown(self):
-        server.current_model = None
-        server.cli_model = None
-        server.model_fallback = None
+        S.current_model = None
+        S.cli_model = None
+        S.model_fallback = None
 
     def test_model_status(self):
-        server.current_model, server.cli_model = None, "claude-opus-5-5"
-        self.assertEqual(server.model_status()["model"], "claude-opus-5-5")
-        server.current_model = "claude-fable-5-2"
-        st = server.model_status()
+        S.current_model, S.cli_model = None, "claude-opus-5-5"
+        self.assertEqual(S.model_status()["model"], "claude-opus-5-5")
+        S.current_model = "claude-fable-5-2"
+        st = S.model_status()
         self.assertEqual(st["model"], "claude-fable-5-2")
         self.assertIsNone(st["model_fallback"])
 

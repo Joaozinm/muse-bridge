@@ -68,10 +68,9 @@ da v3" + as 9 decisões numeradas). Nada aqui está mais em aberto.
   verdes E nenhum turno em voo (`turn_in_flight` false no `/status`),
   porque o deploy mata o processo do Claude e o turno em voo morre
   junto. Em 2026-12-08 ~01:52 EST o turno 81 do Nootrie estava em voo
-  — o deploy aguarda a janela. Além disso, neste turno o transplante
-  foi BLOQUEADO por uma checagem de risco de execução do ambiente
-  sobre o conteúdo do repo (ver README-v3.md, "O que falta") — o
-  deploy depende do desbloqueio do transplante.
+  — o deploy aguarda a janela. O transplante foi feito e testado no PC em 2026-12-08 (README-v3.md,
+  "Integração feita"); o deploy é um passo separado, depois da revisão
+  da Muse (não reiniciar a tarefa no mesmo turno da integração).
 
 ## 9. O que acontece com a esteira do Nootrie? — DECIDIDA: como implementado
 

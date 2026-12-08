@@ -1,11 +1,9 @@
 # Ponte Muse <-> Claude Code — v3 (multi-sessão + PC direto)
 
-> Estado: **go-ahead dado + 9 decisões tomadas, transplante BLOQUEADO**
-> (ver "O que falta" abaixo). Os módulos novos estão prontos, com as
-> 9 decisões do João (2026-12-08 01:52 EST) aplicadas e testados no
-> Linux; o transplante deles para dentro do `server.py` v2 **não** foi
-> feito neste turno porque o conteúdo do repo falhou numa checagem de
-> risco de execução do ambiente.
+> Estado (2026-12-08): **transplante FEITO na branch `muse/ponte-v3`**,
+> testado no PC, sem deploy. O `server.py` desta branch e a v3 integrada
+> (base: o `server.py` vivo, Fase A + Fase B passo 9). Ver "Integracao
+> feita" abaixo. Deploy: passo separado, depois da revisao da Muse.
 
 ## O problema que a v3 resolve
 
@@ -42,7 +40,7 @@ Muse (tailnet) ──► HTTP :8000, bind só no IP Tailscale
                    │
                    ├─ /pc/*                PcContext (sem sessão)
                    │    ├─ exec, arquivos, processos, open
-                   │    ├─ screenshot, input (desligado por padrão)
+                   │    ├─ screenshot, input (ligado por padrão, decisão 4)
                    │    └─ emergency-stop + pc-audit.jsonl
                    │
                    └─ /transcript          seletor de sessão
@@ -98,7 +96,7 @@ sessão `default`.
 | `GET /pc/processes?filter=` | Lista processos (nome, pid, linha de comando). |
 | `POST /pc/open` `{"path"}` | Abre app/arquivo com o programa padrão. |
 | `GET /pc/screenshot?monitor=all\|0\|1...` | PNG por monitor, em `screenshots/`. |
-| `POST /pc/input` `{"kind":"key"\|"text"\|"mouse",...,"confirm":true}` | Mouse/teclado. **Desligado por padrão** (ver Segurança). |
+| `POST /pc/input` `{"kind":"key"\|"text"\|"mouse",...,"confirm":true}` | Mouse/teclado. **Ligado por padrão** (decisão 4); exige `"confirm": true` (ver Segurança). |
 | `POST /pc/emergency-stop` `{"confirm":true,"action":"stop"\|"clear"}` | Mata todas as sessões e trava a abertura de novas (até `clear`). |
 | `GET /pc/audit?lines=` | Cauda da auditoria. |
 
@@ -165,41 +163,38 @@ Fase A, 2026-11-11):
   Se o vivo divergir do GitHub, o deploy precisa partir do arquivo
   vivo, não do GitHub.
 
-## O que falta (bloqueio deste turno)
+## Integração feita (2026-12-08, no PC)
 
-O transplante dos 3 módulos para dentro do `server.py` v2 **não foi
-feito**. O go-ahead do João chegou (2026-12-08 01:52 EST: "pode
-transplantar o server.py v2 como base da v3", mais as 9 decisões —
-ver DECISIONS.md), e a busca do `server.py` v2 no GitHub via conector
-funcionou: arquivo de 1.841 linhas / 77.950 bytes, sha256
-`3406dbb2ed31…`, igual ao HEAD `7368110fa` esperado.
-
-Mas na sequência, um `git clone` do mesmo repo nesta VM falhou numa
-checagem de risco de execução do ambiente: o resultado foi marcado
-como não confiável, com a ordem de não rodar, copiar, mover, importar
-ou processar o conteúdo entregue por ele (o repo pode rodar código
-durante o processamento comum — ex.: hooks do `.git`). A cópia
-clonada foi apagada sem ser usada. Como o conteúdo é o mesmo do
-`server.py` buscado via conector, e a regra da tarefa manda parar
-nesse caso em vez de improvisar, o transplante foi interrompido aqui.
-
-O que está pronto mesmo assim:
-
-- os 3 módulos novos, originais, com as 9 decisões aplicadas
-  (testes: 30, todos passando no Linux, mais smoke test ao vivo do
-  esqueleto);
-- o esqueleto `server_v3.py`, que prova o roteamento com backend falso;
-- `V3-INTEGRATION.md`, com o passo a passo exato do transplante;
-- `DECISIONS.md` com as 9 decisões marcadas como DECIDIDAS.
-
-**Para liberar:** em palavras simples, o João confirma que a Muse
-pode processar o conteúdo do repo `muse-bridge` (o `server.py` v2)
-apesar da checagem de risco — ou indica outro caminho (ex.: ele
-mesmo copiar o `server.py` vivo do PC para a branch `muse/ponte-v3`,
-e a integração partir do arquivo vivo). Aí o próximo turno aplica
-`V3-INTEGRATION.md`, roda os testes da v2 (`tests/`) mais os da v3,
-publica a branch e segue para `MIGRATION-v3.md`. Nada foi publicado
-no GitHub e nada foi instalado no PC neste turno.
+- **Base:** o `server.py` VIVO (o que a tarefa MuseBridge roda), não o da
+  main. Ele divergia do GitHub main (`7368110fa`, 1.840 linhas): o vivo é o
+  commit `2c0d1f4` da branch `muse/fase-b-passo9` (Fase B, passo 9, 2.083
+  linhas, com `/pipeline`, orçamento e gates). Esse commit foi trazido para
+  esta branch (cherry-pick) antes do transplante.
+- **`server.py` v3:** todo o estado global da v2 virou estado da
+  `BridgeSession` (subclasse da `Session`): eventos/JSONL com rotação,
+  pendentes + política de elicitation, turnos/vigia/custo, orçamento e
+  gates, modelo com fallback, login (cache por sessão), `state.json` por
+  sessão, processo + locks. Um `SPAWN_LOCK` global serializa o spawn de
+  qualquer sessão. `BridgeManager` (subclasse do `SessionManager`) abre a
+  sessão nova fora do lock do gerenciador. Um único vigia itera as sessões.
+- **Arquivos da default:** `sessions/default/` (events, partial, state,
+  stderr). Na partida, a default lê também o `events.jsonl`/
+  `events-partial.jsonl` e o `state.json` da raiz (só leitura: migração),
+  então o `seq` continua e a sessão retoma com `--resume`. A v3 não escreve
+  nos arquivos da v2 na raiz. `turnos/` da default continua na raiz.
+- **Legado:** todos os endpoints sem id resolvem para a `default`; `/status`
+  no formato da v2; `/health` ganha `version` e `sessions`; `/screenshot`
+  vem de `/pc/screenshot?monitor=all` (primeiro PNG). `DELETE` da
+  `default` é recusado (400).
+- **Correção em `bridge_v3_pc.py`:** com `-Command`, os argumentos extras
+  não chegavam em `$args` (o screenshot falhava com "Value cannot be null");
+  agora o script vira `& { ... }` e cada argumento vai como token literal
+  (`ps_arg`). Vale para screenshot, mouse e SendKeys. O `take_screenshot` da
+  v2 tinha o mesmo padrão.
+- **Testes da v2 adaptados só no acesso ao estado** (`server.X` →
+  `S.X`, com `S = server.default_session()`); nenhuma asserção mudou.
+  `tests/verify_ponte.py` lê o `state.json`/rotação em `sessions/default/`.
+  Teste novo: `tests/test_server_v3.py` (Handler real + backend falso).
 
 ## Testes (nesta VM Linux)
 
